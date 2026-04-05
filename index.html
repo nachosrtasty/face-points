@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+  body { margin: 0; overflow: hidden; background: black; }
+  video, canvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: auto;
+  }
+</style>
+</head>
+<body>
+
+<video id="video" autoplay playsinline muted></video>
+<canvas id="canvas"></canvas>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+<script>
+const video = document.getElementById("video");
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+let lastSent = "";
+
+// FaceMesh with refined landmarks (iris + detailed eyes)
+const faceMesh = new FaceMesh({
+  locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
+});
+
+faceMesh.setOptions({
+  maxNumFaces: 1,
+  refineLandmarks: true,
+  minDetectionConfidence: 0.5,
+  minTrackingConfidence: 0.5
+});
+
+faceMesh.onResults((results) => {
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  if (!results.multiFaceLandmarks || results.multiFaceLandmarks.length === 0) {
+    return;
+  }
+
+  const lm = results.multiFaceLandmarks[0];
+
+  // Helper to draw a small precise dot
+  function dot(point, color = "red", r = 4) {
+    const x = point.x * canvas.width;
+    const y = point.y * canvas.height;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    return { x, y };
+  }
+
+  // --- KEY POINTS ---
+
+  // 1) Lower eyelids (existing main points)
+  const leftLowerLid  = lm[145];  // left lower eyelid
+  const rightLowerLid = lm[374];  // right lower eyelid
+
+  const leftLidPix  = dot(leftLowerLid,  "red", 3);
+  const rightLidPix = dot(rightLowerLid, "red", 3);
+
+  // 2) Between eyebrows (approx. yin tang) – midpoint between 9 and 107
+  const browLeft  = lm[70];   // left inner brow-ish
+  const browRight = lm[300];  // right inner brow-ish
+  const midBetweenBrows = {
+    x: (browLeft.x + browRight.x) / 2,
+    y: (browLeft.y + browRight.y) / 2,
+    z: (browLeft.z + browRight.z) / 2
+  };
+  const midBrowsPix = dot(midBetweenBrows, "cyan", 3);
+
+  // 3) Temples (approx) – outer sides of eyes
+  const leftTemple  = lm[127];  // left outer eye/brow region
+  const rightTemple = lm[356];  // right outer eye/brow region
+  const leftTemplePix  = dot(leftTemple,  "yellow", 3);
+  const rightTemplePix = dot(rightTemple, "yellow", 3);
+
+  // 4) Under-eye points (center under each eye)
+  const leftUnderEye  = lm[159];  // under left eye
+  const rightUnderEye = lm[386];  // under right eye
+  const leftUnderPix  = dot(leftUnderEye,  "lime", 3);
+  const rightUnderPix = dot(rightUnderEye, "lime", 3);
+
+  // 5) Nose bridge top (between eyes)
+  const noseBridgeTop = lm[6]; // high nose bridge
+  const noseBridgePix = dot(noseBridgeTop, "magenta", 3);
+
+  // 6) Jaw hinge (approx near TMJ)
+  const leftJaw  = lm[234];  // left side face near ear
+  const rightJaw = lm[454];  // right side face near ear
+  const leftJawPix  = dot(leftJaw,  "orange", 3);
+  const rightJawPix = dot(rightJaw, "orange", 3);
+
+  // Build a compact message for App Inventor if you want to use it
+  // Format: EYES:x1:y1:x2:y2:... (you can extend parsing later)
+  const msg = [
+    "POINTS",
+    leftLidPix.x,  leftLidPix.y,
+    rightLidPix.x, rightLidPix.y,
+    midBrowsPix.x, midBrowsPix.y,
+    leftTemplePix.x, leftTemplePix.y,
+    rightTemplePix.x, rightTemplePix.y,
+    leftUnderPix.x, leftUnderPix.y,
+    rightUnderPix.x, rightUnderPix.y,
+    noseBridgePix.x, noseBridgePix.y,
+    leftJawPix.x, leftJawPix.y,
+    rightJawPix.x, rightJawPix.y
+  ].join(":");
+
+  if (window.AppInventor && msg !== lastSent) {
+    window.AppInventor.setWebViewString(msg);
+    lastSent = msg;
+  }
+});
+
+// Camera
+const camera = new Camera(video, {
+  onFrame: async () => {
+    await faceMesh.send({ image: video });
+  },
+  width: 640,
+  height: 480
+});
+
+camera.start();
+</script>
+
+</body>
+</html>
